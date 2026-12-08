@@ -24,6 +24,14 @@ DISTRO=ubuntu
 ROOT="$PREFIX/var/lib/proot-distro/installed-rootfs/$DISTRO"
 CLAUDE_BIN="$ROOT/root/.local/bin/claude"
 
+# The installer makes ~/.local/bin/claude a symlink with an absolute target
+# (/root/.local/share/claude/...). Seen from Termux that target does not exist,
+# so `-x` said "not installed" right after a successful install. Ask Ubuntu.
+installed() {
+  [[ -e $CLAUDE_BIN || -L $CLAUDE_BIN ]] || return 1
+  in_ubuntu 'test -x "$HOME/.local/bin/claude"' >/dev/null 2>&1
+}
+
 in_ubuntu() {  # in_ubuntu "commands" [args…] → bash -lc inside Ubuntu, ~/projects shared
   local script=$1; shift
   proot-distro login "$DISTRO" --bind "$PROJECTS:/root/projects" -- /bin/bash -lc "$script" _ "$@"
@@ -54,12 +62,12 @@ setup() {
     curl -fsSL https://claude.ai/install.sh | bash
     grep -q ".local/bin" ~/.bashrc || echo "export PATH=\$HOME/.local/bin:\$PATH" >> ~/.bashrc
   '
-  [[ -x $CLAUDE_BIN ]] || { ui_fail "Claude Code didn't install — try again: $ARDAOS_CMD claude"; exit 1; }
+  installed || { ui_fail "Claude Code didn't install — try again: $ARDAOS_CMD claude"; exit 1; }
   ui_ok "Claude Code is ready"
   ui_info "first start asks you to log in: if the link doesn't open, copy it into Chrome"
 }
 
-[[ -x $CLAUDE_BIN ]] || setup
+installed || setup
 
 # your git name/email go along, so Claude's commits are yours
 [[ -f $HOME/.gitconfig ]] && cp "$HOME/.gitconfig" "$ROOT/root/.gitconfig.termux" && \
