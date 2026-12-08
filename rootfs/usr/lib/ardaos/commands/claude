@@ -21,19 +21,17 @@ fi
 
 # --- phone: Claude Code needs normal Linux (glibc), Termux is Android (bionic) → Ubuntu layer --
 DISTRO=ubuntu
-ROOT="$PREFIX/var/lib/proot-distro/installed-rootfs/$DISTRO"
-CLAUDE_BIN="$ROOT/root/.local/bin/claude"
-
-# The installer makes ~/.local/bin/claude a symlink with an absolute target
-# (/root/.local/share/claude/...). Seen from Termux that target does not exist,
-# so `-x` said "not installed" right after a successful install. Ask Ubuntu.
-installed() {
-  [[ -e $CLAUDE_BIN || -L $CLAUDE_BIN ]] || return 1
-  in_ubuntu 'test -x "$HOME/.local/bin/claude"' >/dev/null 2>&1
-}
+# Never look at the Ubuntu files from Termux: newer proot-distro keeps them in a
+# different folder than installed-rootfs/, and the claude launcher is a symlink
+# whose target only exists inside Ubuntu. Both made a finished install look
+# missing. Ask Ubuntu itself instead.
+ubuntu_ready() { has proot-distro && proot-distro login "$DISTRO" -- true >/dev/null 2>&1; }
+# shellcheck disable=SC2016  # $HOME expands inside Ubuntu
+installed() { ubuntu_ready && in_ubuntu 'test -x "$HOME/.local/bin/claude"' >/dev/null 2>&1; }
 
 in_ubuntu() {  # in_ubuntu "commands" [args…] → bash -lc inside Ubuntu, ~/projects shared
   local script=$1; shift
+  mkdir -p "$PROJECTS"
   proot-distro login "$DISTRO" --bind "$PROJECTS:/root/projects" -- /bin/bash -lc "$script" _ "$@"
 }
 
@@ -46,7 +44,7 @@ setup() {
   echo
   ui_confirm "Set it up now?" || exit 0
   has proot-distro || ui_spin "installing proot-distro" pkg install -y proot-distro
-  if [[ ! -d $ROOT ]]; then
+  if ! ubuntu_ready; then
     ui_info "downloading Ubuntu…"
     proot-distro install "$DISTRO"
   fi
@@ -70,8 +68,10 @@ setup() {
 installed || setup
 
 # your git name/email go along, so Claude's commits are yours
-[[ -f $HOME/.gitconfig ]] && cp "$HOME/.gitconfig" "$ROOT/root/.gitconfig.termux" && \
-  in_ubuntu 'git config --global include.path ~/.gitconfig.termux' >/dev/null 2>&1 || true
+# shellcheck disable=SC2016  # runs inside Ubuntu
+[[ -f $HOME/.gitconfig ]] && \
+  in_ubuntu 'cat > ~/.gitconfig.termux && git config --global include.path ~/.gitconfig.termux' \
+    < "$HOME/.gitconfig" >/dev/null 2>&1 || true
 
 if [[ ${1:-} == shell ]]; then exec proot-distro login "$DISTRO" --bind "$PROJECTS:/root/projects"; fi
 
